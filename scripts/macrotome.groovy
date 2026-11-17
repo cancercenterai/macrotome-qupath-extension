@@ -47,7 +47,7 @@ import java.nio.file.Paths
 
 def settings = [
         model    : '',     // path to segformer.torchscript.pt or segformer.torchscript-bf16.pt
-        device   : '',     // cpu or gpu (mps on Apple silicon is untested); empty: the GPU when DJL finds one, else the CPU
+        device   : '',     // cpu or gpu; empty: the GPU when DJL finds one, else the CPU. mps runs out of memory on 2048 px tiles with 16 GB
         threshold: '0.5',
         baseMpp  : '',     // level-0 µm/px when the image does not say
         geojson  : '',     // also write the annotations to this GeoJSON file

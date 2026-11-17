@@ -37,7 +37,9 @@ QuPath script -i slide.svs -a model=segformer.torchscript.pt -a geojson=slide.ge
 
 Other settings, also given as `-a key=value`:
 
-- `device`: `cpu` or `gpu`. By default the script uses the GPU when DJL finds one, otherwise the CPU.
+- `device`: `cpu` or `gpu`. By default the script uses the GPU when DJL finds one, otherwise the CPU; on a Mac that is
+  the CPU. `mps` gives the same labels as the CPU on CMU-1-Small-Region, but on a MacBook Pro with 16 GB it runs out of
+  memory on a full 2048 px tile, where one attention matrix takes 4 GB.
 - `threshold`: default 0.5.
 - `baseMpp`: the µm/px of level 0, for slides that don't record it.
 - `labels`: writes the label bits at 8 µm/px as a PNG (tissue 1, pen 2, quality 4).
@@ -47,6 +49,8 @@ Times on a 12-core server CPU that was also running other jobs:
 - A slide that fits in one 2048 px tile at 8 µm/px: about 10 s.
 - CMU-1, which needs four tiles: about a minute.
 - The largest slides tested, 17–21 megapixels at 8 µm/px: about 3 minutes.
+
+On the CPU of a MacBook Pro with an M1 Pro, CMU-1 takes about 160 s in the model.
 
 ## How it matches the Python package
 
