@@ -1,0 +1,8 @@
+.gradle/
+build/
+*.class
+.idea/
+*.torchscript*.pt
+# agent notes stay local
+CLAUDE.md
+AGENTS.md
