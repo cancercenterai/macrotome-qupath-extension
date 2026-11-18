@@ -41,23 +41,35 @@ QuPath script -i slide.svs -a model=segformer.torchscript.pt -a geojson=slide.ge
 Other settings, also given as `-a key=value`:
 
 - `device`: `cpu`, `gpu` or `mps`. By default the script uses the GPU when DJL finds one, otherwise the CPU; on a Mac
-  that is the CPU. `mps` gives the same labels as the CPU on CMU-1-Small-Region, but on a MacBook Pro with 16 GB it
-  runs out of memory on a full 2048 px tile, where one attention matrix takes 4 GB.
+  that is the CPU. On a Mac with 16 GB, `mps` runs out of memory with 2048 px tiles: there PyTorch builds the whole
+  attention matrix of the first stage, 4 GB. With `tile=1024` it is 4–7× faster than the CPU, but see `tile`.
 - `tile`: the tile side in px, by default the model's 2048, as `macrotome segment --tile`. Smaller tiles need less
-  memory but change the result: on CMU-1, SegFormer fast's quality layer at 1024 px has Dice 0.92 against 2048 px.
+  memory but change the result: on CMU-1, the quality layer at 1024 px has Dice 0.75 against 2048 px with SegFormer
+  and 0.92 with SegFormer fast.
 - `threshold`: default 0.5.
 - `baseMpp`: the µm/px of level 0, for slides that don't record it.
 - `labels`: writes the label bits at 8 µm/px as a PNG (tissue 1, pen 2, quality 4).
 - `image`: writes the image the model saw as a PNG.
 
-Model times for CMU-1, which needs four 2048 px tiles, on the CPU:
+Model times for CMU-1, which needs four 2048 px tiles:
 
 | | SegFormer | SegFormer fast |
 |---|---|---|
-| 12-core server (24 threads) | 30 s | 14 s |
-| MacBook Pro, M1 Pro | 160 s | |
+| 12-core server (24 threads), CPU | 30 s | 14 s |
+| MacBook Pro, M1 Pro, 16 GB, CPU | 41 s | 20 s |
+| Same Mac, GPU (`mps`) with `tile=1024` | 6.5 s | 4 s |
 
-On the server the Python package takes 13 s with SegFormer fast. On the Mac, PyTorch used little more than one core.
+The Python package takes about as long: 13 s with SegFormer fast on the server, and 47 s and 24 s on the Mac with
+torch 2.7.1, the version DJL uses.
+
+On a Mac, turn App Nap off for QuPath, then restart QuPath:
+
+```bash
+defaults write qupath NSAppSleepDisabled -bool YES
+```
+
+Otherwise macOS gives QuPath background priority within a minute when it runs without a visible window, headless or
+hidden. SegFormer then took 100 s on CMU-1 with the window hidden and 155–511 s headless, instead of 41 s.
 
 ## How it matches the Python package
 
@@ -80,6 +92,9 @@ Results on the public OpenSlide test slides, compared with `macrotome segment` o
 
 On CMU-1 the input images differ because QuPath decodes the JPEG tiles with OpenSlide and the package uses tifffile.
 Given the same image, the labels of the script and the package are identical.
+
+On a Mac, on the CPU or on the GPU with `tile=1024`, the labels differ from those on Linux by at most 9 pixels per
+slide.
 
 On 46 slides of macrotome's held-out set, also compared with the package on the CPU:
 - 44 slides: the input image is identical. The labels are identical too, except for one pen pixel at the threshold
