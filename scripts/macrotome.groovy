@@ -92,9 +92,13 @@ if (tile <= overlap)
     throw new IllegalArgumentException("tile must be larger than the overlap of $overlap px")
 
 double mpp = meta.mpp as double
-double base = settings.baseMpp ? settings.baseMpp as double : server.pixelCalibration.averagedPixelSizeMicrons
-if (!(base > 0))
+// the pixel width, as the package (NDPI pixels are not square); Groovy's NaN > 0 is true, hence isNaN
+double base = settings.baseMpp ? settings.baseMpp as double : server.pixelCalibration.pixelWidthMicrons
+if (Double.isNaN(base) || base <= 0)
     throw new IllegalArgumentException('the image has no pixel size; set baseMpp')
+if (base > mpp * 1.001)
+    println String.format('WARNING: the image has %.2f µm/px, coarser than the model\'s %.1f, and is enlarged; ' +
+            'is it a macro or label image?', base, mpp)
 def request = RegionRequest.createInstance(server.path, mpp / base, 0, 0, server.width, server.height)
 // output size as Python's round() (half to even)
 int w = Math.max(1, Math.rint(server.width * base / mpp) as int)
