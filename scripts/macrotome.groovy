@@ -9,6 +9,7 @@
  * Model files:
  *   segformer.torchscript.pt       float32, CPU or GPU (use this one on a Mac)
  *   segformer.torchscript-bf16.pt  bfloat16 as the published scores, needs a CUDA GPU
+ *   segformer_b0.torchscript*.pt   SegFormer fast, the same two forms, about twice as fast on a CPU
  *
  * Script editor: set `model` below and run. Headless:
  *   QuPath script -i slide.svs -a model=segformer.torchscript.pt [-a geojson=out.geojson] [-a labels=out.png] macrotome.groovy
@@ -47,7 +48,8 @@ import java.nio.file.Paths
 
 def settings = [
         model    : '',     // path to segformer.torchscript.pt or segformer.torchscript-bf16.pt
-        device   : '',     // cpu or gpu; empty: the GPU when DJL finds one, else the CPU. mps runs out of memory on 2048 px tiles with 16 GB
+        device   : '',     // cpu, gpu or mps; empty: the GPU when DJL finds one, else the CPU
+        tile     : '',     // tile side in px; empty: the model's (2048). mps on 16 GB runs out of memory at 2048, use 1024
         threshold: '0.5',
         baseMpp  : '',     // level-0 µm/px when the image does not say
         geojson  : '',     // also write the annotations to this GeoJSON file
@@ -85,6 +87,10 @@ List<String> names = meta.layers
 if (names.take(3) != ['tissue', 'pen', 'quality'])
     throw new IllegalArgumentException("layers ${names}: expected tissue, pen, quality")
 
+int tile = settings.tile ? settings.tile as int : meta.tile as int, overlap = meta.overlap as int
+if (tile <= overlap)
+    throw new IllegalArgumentException("tile must be larger than the overlap of $overlap px")
+
 double mpp = meta.mpp as double
 double base = settings.baseMpp ? settings.baseMpp as double : server.pixelCalibration.averagedPixelSizeMicrons
 if (!(base > 0))
@@ -100,8 +106,7 @@ long t1 = System.nanoTime()
 float[] probs
 def predictor = model.newPredictor()
 try {
-    probs = Tiles.predict(predictor, model.NDManager, Tiles.toCHW(rgb, w * h), h, w, names.size(), meta.tile as int,
-            meta.overlap as int)
+    probs = Tiles.predict(predictor, model.NDManager, Tiles.toCHW(rgb, w * h), h, w, names.size(), tile, overlap)
 } finally {
     predictor.close()
     model.close()

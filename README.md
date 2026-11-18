@@ -11,10 +11,13 @@ This is a script for now; a QuPath extension with a menu command and the weights
 - QuPath 0.7 or later. The Deep Java Library extension that comes with it runs the model. On the first run it downloads
   the PyTorch engine (about 400 MB on Linux).
 - A model file:
-  - `segformer.torchscript.pt`: float32, runs on the CPU or a GPU. Use this one on a Mac.
-  - `segformer.torchscript-bf16.pt`: bfloat16, as the scores published with macrotome. It needs an NVIDIA GPU.
+  - `segformer.torchscript.pt`: SegFormer (MiT-B2) in float32. It runs on the CPU or a GPU; use it on a Mac.
+  - `segformer.torchscript-bf16.pt`: SegFormer in bfloat16, as the scores published with macrotome. It needs an
+    NVIDIA GPU.
+  - `segformer_b0.torchscript.pt` and `segformer_b0.torchscript-bf16.pt`: SegFormer fast (MiT-B0), about twice as fast
+    on a CPU. Its scores are in the macrotome README.
 
-  Both are exported from the released SegFormer weights (`macrotome-segformer-0.1`). They are licensed
+  They are exported from the released weights (`macrotome-segformer-0.1`, `macrotome-segformer-fast-0.1`) and licensed
   [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), like the weights.
 
 ## Use
@@ -37,20 +40,24 @@ QuPath script -i slide.svs -a model=segformer.torchscript.pt -a geojson=slide.ge
 
 Other settings, also given as `-a key=value`:
 
-- `device`: `cpu` or `gpu`. By default the script uses the GPU when DJL finds one, otherwise the CPU; on a Mac that is
-  the CPU. `mps` gives the same labels as the CPU on CMU-1-Small-Region, but on a MacBook Pro with 16 GB it runs out of
-  memory on a full 2048 px tile, where one attention matrix takes 4 GB.
+- `device`: `cpu`, `gpu` or `mps`. By default the script uses the GPU when DJL finds one, otherwise the CPU; on a Mac
+  that is the CPU. `mps` gives the same labels as the CPU on CMU-1-Small-Region, but on a MacBook Pro with 16 GB it
+  runs out of memory on a full 2048 px tile, where one attention matrix takes 4 GB.
+- `tile`: the tile side in px, by default the model's 2048, as `macrotome segment --tile`. Smaller tiles need less
+  memory but change the result: on CMU-1, SegFormer fast's quality layer at 1024 px has Dice 0.92 against 2048 px.
 - `threshold`: default 0.5.
 - `baseMpp`: the µm/px of level 0, for slides that don't record it.
 - `labels`: writes the label bits at 8 µm/px as a PNG (tissue 1, pen 2, quality 4).
 - `image`: writes the image the model saw as a PNG.
 
-Times on a 12-core server CPU that was also running other jobs:
-- A slide that fits in one 2048 px tile at 8 µm/px: about 10 s.
-- CMU-1, which needs four tiles: about a minute.
-- The largest slides tested, 17–21 megapixels at 8 µm/px: about 3 minutes.
+Model times for CMU-1, which needs four 2048 px tiles, on the CPU:
 
-On the CPU of a MacBook Pro with an M1 Pro, CMU-1 takes about 160 s in the model.
+| | SegFormer | SegFormer fast |
+|---|---|---|
+| 12-core server (24 threads) | 30 s | 14 s |
+| MacBook Pro, M1 Pro | 160 s | |
+
+On the server the Python package takes 13 s with SegFormer fast. On the Mac, PyTorch used little more than one core.
 
 ## How it matches the Python package
 
