@@ -4,7 +4,8 @@ Tissue, pen and quality annotations of whole-slide images in [QuPath](https://qu
 [macrotome](https://github.com/cancercenterai/macrotome) SegFormer. It runs inside QuPath through Deep Java Library
 (DJL), without Python.
 
-This is a script for now; a QuPath extension with a menu command and the weights downloaded on demand will follow.
+It comes as a QuPath extension, with a menu command, and as a single script for QuPath without the extension. Both
+give the same annotations.
 
 ## Requirements
 
@@ -20,17 +21,47 @@ This is a script for now; a QuPath extension with a menu command and the weights
   They are exported from the released weights (`macrotome-segformer-0.1`, `macrotome-segformer-fast-0.1`) and licensed
   [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), like the weights.
 
-## Use
+## The extension
 
-In QuPath:
+Install it by dragging `qupath-extension-macrotome-<version>.jar` onto QuPath's window, then restart QuPath.
 
 1. Open a slide.
-2. Open Automate › Script editor, then open [`scripts/macrotome.groovy`](scripts/macrotome.groovy).
-3. Set `model` near the top to the path of the model file.
+2. Choose Extensions › macrotome › Segment tissue, pen and quality.
+3. Choose the model file, and if you like the device, tile size and threshold (see [Settings](#settings)).
 4. Click Run.
 
-The script adds three annotations, `tissue`, `pen` and `quality`, named after the model. Running it again replaces
-them.
+It adds three annotations, `tissue`, `pen` and `quality`, named after the model. Running it again replaces them. The
+dialog remembers its settings.
+
+Each run is recorded in the image's Workflow tab, so Create script there turns it into a script that you can run for
+a whole project. From a script, with or without QuPath's window:
+
+```groovy
+qupath.ext.macrotome.Macrotome.builder()
+        .model('/path/to/segformer.torchscript.pt')
+        .build()
+        .segment(getCurrentImageData())
+```
+
+The builder also takes `.device('cpu')`, `.tile(1024)`, `.threshold(0.5)` and `.baseMpp(0.25)`. `segment` returns the
+labels and the image the model saw; `writeLabels(path)` and `writeImage(path)` save them as PNG.
+
+To build the jar, with JDK 25:
+
+```bash
+./gradlew build
+```
+
+It is written to `build/libs`.
+
+## The script
+
+[`scripts/macrotome.groovy`](scripts/macrotome.groovy) does the same without the extension:
+
+1. Open a slide.
+2. Open Automate › Script editor, then open the script.
+3. Set `model` near the top to the path of the model file.
+4. Click Run.
 
 Without the user interface:
 
@@ -38,18 +69,22 @@ Without the user interface:
 QuPath script -i slide.svs -a model=segformer.torchscript.pt -a geojson=slide.geojson macrotome.groovy
 ```
 
-Other settings, also given as `-a key=value`:
+Besides the settings below, it takes `geojson`, `labels` (the label bits at 8 µm/px as a PNG: tissue 1, pen 2,
+quality 4) and `image` (the image the model saw, as a PNG).
 
-- `device`: `cpu`, `gpu` or `mps`. By default the script uses the GPU when DJL finds one, otherwise the CPU; on a Mac
-  that is the CPU. On a Mac with 16 GB, `mps` runs out of memory with 2048 px tiles: there PyTorch builds the whole
-  attention matrix of the first stage, 4 GB. With `tile=1024` it is 4–7× faster than the CPU, but see `tile`.
+## Settings
+
+Given as `-a key=value` to the script, or in the extension's dialog:
+
+- `device`: `cpu`, `gpu` or `mps`. By default the GPU when DJL finds one, otherwise the CPU; on a Mac that is the CPU.
+  On a Mac with 16 GB, `mps` runs out of memory with 2048 px tiles: there PyTorch builds the whole attention matrix of
+  the first stage, 4 GB. With `tile=1024` it is 4–7× faster than the CPU, but see `tile`. In the extension's dialog,
+  choosing the Apple GPU sets the tile to 1024 px, and a run with larger tiles on it asks first.
 - `tile`: the tile side in px, by default the model's 2048, as `macrotome segment --tile`. Smaller tiles need less
   memory but change the result: on CMU-1, the quality layer at 1024 px has Dice 0.75 against 2048 px with SegFormer
   and 0.92 with SegFormer fast.
 - `threshold`: default 0.5.
 - `baseMpp`: the µm/px of level 0, for slides that don't record it.
-- `labels`: writes the label bits at 8 µm/px as a PNG (tissue 1, pen 2, quality 4).
-- `image`: writes the image the model saw as a PNG.
 
 Model times for CMU-1, which needs four 2048 px tiles:
 
@@ -84,39 +119,47 @@ rm ~/.djl.ai/pytorch/2.7.1-cu128-linux-x86_64/libcufile_rdma-*.so.1
 
 ## How it matches the Python package
 
-The script does what `macrotome segment` does:
+The extension and the script do what `macrotome segment` does:
 
-- It reads the slide at 8 µm/px. It takes the coarsest pyramid level that is at least as fine, then area-averages it
+- They read the slide at 8 µm/px. They take the coarsest pyramid level that is at least as fine, then area-average it
   with OpenCV.
-- It cuts the image into 2048 px tiles that overlap by 512 px, pads each tile with white to a multiple of 32, and
-  blends the tiles with linear weights across the overlap.
+- They cut the image into 2048 px tiles that overlap by 512 px. Each side of a tile that is an edge of the image gets
+  32 px of white, and the tile is padded with white to a multiple of 32. The tiles are blended with linear weights
+  across the overlap.
 - Pen takes precedence over tissue and quality.
 
-Tile size, overlap, resolution and layer names come from the model file.
+Tile size, overlap, margin, resolution and layer names come from the model file. Model files exported before the
+margin have none, and with them the results differ from the current package near the image's edges.
 
-Results on the public OpenSlide test slides, compared with `macrotome segment` on the CPU:
+Results on the public OpenSlide test slides, compared with `macrotome segment` on the CPU, SegFormer:
 
 | Slide | Input image | Dice (tissue / pen / quality) |
 |---|---|---|
 | CMU-1-Small-Region | identical | 1 / 1 / 1 |
-| CMU-1 | mean difference 0.16 grey levels | 0.9998 / 1 / 0.991 |
+| CMU-1 written as OME-TIFF with tifffile (four tiles) | identical | 1 / 1 / 1 |
+| CMU-1 | mean difference 0.16 grey levels | 0.9998 / 1 / 0.988 |
 
 On CMU-1 the input images differ because QuPath decodes the JPEG tiles with OpenSlide and the package uses tifffile.
-Given the same image, the labels of the script and the package are identical.
+Given the same image, the labels are identical, with SegFormer fast too, and the extension's labels are identical to
+the script's.
+
+On an NVIDIA GPU with the bf16 files, compared with the package on the same GPU and the same image (the OME-TIFF),
+31 tissue pixels differ with SegFormer and 35 with SegFormer fast, and quality Dice is 0.999. The package's own GPU and
+CPU runs differ more: quality Dice 0.992.
+
+On a Mac (M1 Pro, CPU), the extension's labels differ from those on Linux by at most 3 pixels per slide.
+
+The comparisons below were made with the script before the margin, against the package of that time.
 
 On a Mac, on the CPU or on the GPU with `tile=1024`, the labels differ from those on Linux by at most 9 pixels per
 slide.
-
-On an NVIDIA GPU with the bf16 files, compared with the package on the same GPU, CMU-1 has Dice 0.9998 for tissue and
-0.993 for quality with SegFormer, and 0.9997 and 0.987 with SegFormer fast. The package's own GPU and CPU runs differ
-about as much: quality Dice 0.987 and 0.994.
 
 On 46 slides of macrotome's held-out set, also compared with the package on the CPU:
 - 44 slides: the input image is identical. The labels are identical too, except for one pen pixel at the threshold
   on one slide.
 - 2 slides: their pyramid levels are stored as SubIFDs of a plain TIFF, which neither Bio-Formats nor OpenSlide reads
-  (Bio-Formats reads them in an OME-TIFF). QuPath
-  therefore sees only level 0, and the script area-averages it, while the package reads the stored 8 µm/px level.
+  (Bio-Formats reads them in an OME-TIFF). QuPath therefore sees only level 0, and the script area-averages it, while
+  the package reads the stored 8 µm/px level.
   Tissue Dice is 0.992 and 0.998. Quality Dice is 0.70 and 0.95, because quality is the layer most sensitive to how
   the image was resampled.
 
@@ -138,8 +181,8 @@ Other formats, with SegFormer fast on the CPU (none of these slides has pen):
 - SCN files also hold a photo of the whole slide, the macro image, and `QuPath script -i` opens it because it comes
   first. Open the scan with `-e "[--classname,OpenslideServerBuilder]"` or
   `-e "[--classname,BioFormatsServerBuilder,--series,1]"`, and in QuPath's window open the scan, not the macro image.
-  The script warns when the image is coarser than 8 µm/px.
-- NDPI pixels are not square (0.4564 × 0.4551 µm on CMU-1). The script, like the package, takes the pixel width.
+  The extension and the script warn when the image is coarser than 8 µm/px.
+- NDPI pixels are not square (0.4564 × 0.4551 µm on CMU-1). The extension and the script, like the package, take the pixel width.
 
 The annotations follow the pixel edges, so their area equals the pixel count of the layer. The package's GeoJSON
 follows the pixel centres, so its polygons are 4 µm smaller on each side.
