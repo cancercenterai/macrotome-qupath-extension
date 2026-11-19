@@ -2,9 +2,10 @@
  * macrotome: tissue, pen and quality annotations of the open whole-slide image.
  *
  * Runs the macrotome SegFormer exported as TorchScript through Deep Java Library (DJL), the way the Python package
- * does: the slide is read at 8 µm/px, cut into 2048 px tiles overlapping by 512 px, each padded with white to a
- * multiple of 32, and the tiles are blended with linear weights across the overlap. Pen wins over tissue and quality.
- * Tile size, overlap, resolution and layer names are read from the model file.
+ * does: the slide is read at 8 µm/px, cut into 2048 px tiles overlapping by 512 px, each padded with white (a margin
+ * on sides that are image edges, then up to a multiple of 32), and the tiles are blended with linear weights across
+ * the overlap. Pen wins over tissue and quality. Tile size, overlap, margin, resolution and layer names are read from
+ * the model file.
  *
  * Model files:
  *   segformer.torchscript.pt       float32, CPU or GPU (use this one on a Mac)
@@ -88,6 +89,7 @@ if (names.take(3) != ['tissue', 'pen', 'quality'])
     throw new IllegalArgumentException("layers ${names}: expected tissue, pen, quality")
 
 int tile = settings.tile ? settings.tile as int : meta.tile as int, overlap = meta.overlap as int
+int margin = (meta.margin ?: 0) as int  // files exported before the margin have none
 if (tile <= overlap)
     throw new IllegalArgumentException("tile must be larger than the overlap of $overlap px")
 
@@ -110,7 +112,8 @@ long t1 = System.nanoTime()
 float[] probs
 def predictor = model.newPredictor()
 try {
-    probs = Tiles.predict(predictor, model.NDManager, Tiles.toCHW(rgb, w * h), h, w, names.size(), tile, overlap)
+    probs = Tiles.predict(predictor, model.NDManager, Tiles.toCHW(rgb, w * h), h, w, names.size(), tile, overlap,
+            margin)
 } finally {
     predictor.close()
     model.close()
@@ -280,15 +283,22 @@ class Tiles {
         return r
     }
 
-    /** Probabilities (k, th, tw) of the tile at (y0, x0), padded with white to multiples of 32. */
+    /**
+     * Probabilities (k, th, tw) of the tile at (y0, x0). Each side of the tile that is an edge of the image gets
+     * `margin` px of white, then white up to a multiple of 32.
+     */
     static float[] run(Predictor<NDList, NDList> pred, NDManager manager, float[] img, int h, int w,
-                       int y0, int x0, int th, int tw, int k) {
-        int ph = (th + 31) & ~31, pw = (tw + 31) & ~31
+                       int y0, int x0, int th, int tw, int k, int margin) {
+        int pt = y0 == 0 ? margin : 0, pl = x0 == 0 ? margin : 0
+        int pb = y0 + th >= h ? margin : 0, pr = x0 + tw >= w ? margin : 0
+        pb += Math.floorMod(-(th + pt + pb), 32)
+        pr += Math.floorMod(-(tw + pl + pr), 32)
+        int ph = pt + th + pb, pw = pl + tw + pr
         float[] x = new float[3 * ph * pw]
         Arrays.fill(x, 255f)
         for (int c = 0; c < 3; c++)
             for (int y = 0; y < th; y++)
-                System.arraycopy(img, c * h * w + (y0 + y) * w + x0, x, c * ph * pw + y * pw, tw)
+                System.arraycopy(img, c * h * w + (y0 + y) * w + x0, x, c * ph * pw + (pt + y) * pw + pl, tw)
         NDManager sub = manager.newSubManager()
         try {
             NDList out = pred.predict(new NDList(sub.create(x, new Shape(1, 3, ph, pw))))
@@ -298,7 +308,7 @@ class Tiles {
             float[] crop = new float[k * th * tw]
             for (int c = 0; c < k; c++)
                 for (int yy = 0; yy < th; yy++)
-                    System.arraycopy(p, c * ph * pw + yy * pw, crop, c * th * tw + yy * tw, tw)
+                    System.arraycopy(p, c * ph * pw + (pt + yy) * pw + pl, crop, c * th * tw + yy * tw, tw)
             return crop
         } finally {
             sub.close()
@@ -307,16 +317,16 @@ class Tiles {
 
     /** (k, h, w) probabilities: one pass up to tile² pixels, else overlapping tiles with linear blending. */
     static float[] predict(Predictor<NDList, NDList> pred, NDManager manager, float[] img, int h, int w, int k,
-                           int tile, int overlap) {
+                           int tile, int overlap, int margin) {
         if ((long) h * w <= (long) tile * tile)
-            return run(pred, manager, img, h, w, 0, 0, h, w, k)
+            return run(pred, manager, img, h, w, 0, 0, h, w, k, margin)
         int n = h * w
         float[] out = new float[k * n]
         float[] total = new float[n]
         for (int y0 : starts(h, tile, overlap)) {
             for (int x0 : starts(w, tile, overlap)) {
                 int th = Math.min(tile, h - y0), tw = Math.min(tile, w - x0)
-                float[] p = run(pred, manager, img, h, w, y0, x0, th, tw, k)
+                float[] p = run(pred, manager, img, h, w, y0, x0, th, tw, k, margin)
                 float[] ry = ramp(th, overlap, y0 > 0, y0 + th < h)
                 float[] rx = ramp(tw, overlap, x0 > 0, x0 + tw < w)
                 for (int y = 0; y < th; y++) {
