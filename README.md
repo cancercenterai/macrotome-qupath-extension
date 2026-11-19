@@ -11,15 +11,18 @@ give the same annotations.
 
 - QuPath 0.7 or later. The Deep Java Library extension that comes with it runs the model. On the first run it downloads
   the PyTorch engine: about 400 MB on Linux, 5.5 GB for an NVIDIA GPU (see [NVIDIA GPU on Linux](#nvidia-gpu-on-linux)).
-- A model file:
+- A model. The extension downloads it on first use; the script needs the file, from the same place:
   - `segformer.torchscript.pt`: SegFormer (MiT-B2) in float32. It runs on the CPU or a GPU; use it on a Mac.
   - `segformer.torchscript-bf16.pt`: SegFormer in bfloat16, as the scores published with macrotome. It needs an
     NVIDIA GPU.
   - `segformer_b0.torchscript.pt` and `segformer_b0.torchscript-bf16.pt`: SegFormer fast (MiT-B0), about twice as fast
     on a CPU. Its scores are in the macrotome README.
 
-  They are exported from the released weights (`macrotome-segformer-0.1`, `macrotome-segformer-fast-0.1`) and licensed
-  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), like the weights.
+  They are exported from the released weights (`macrotome-segformer-0.1`, `macrotome-segformer-fast-0.1`), kept next to
+  them in the Hugging Face repositories
+  [`CancerCenterAI/macrotome-segformer`](https://huggingface.co/CancerCenterAI/macrotome-segformer) and
+  [`CancerCenterAI/macrotome-segformer-fast`](https://huggingface.co/CancerCenterAI/macrotome-segformer-fast), and
+  licensed [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), like the weights.
 
 ## The extension
 
@@ -27,23 +30,30 @@ Install it by dragging `qupath-extension-macrotome-<version>.jar` onto QuPath's 
 
 1. Open a slide.
 2. Choose Extensions › macrotome › Segment tissue, pen and quality.
-3. Choose the model file, and if you like the device, tile size and threshold (see [Settings](#settings)).
+3. Choose the model, and if you like the device, tile size and threshold (see [Settings](#settings)).
 4. Click Run.
 
 It adds three annotations, `tissue`, `pen` and `quality`, named after the model. Running it again replaces them. The
 dialog remembers its settings.
+
+SegFormer (100 MB) and SegFormer fast (15 MB) are downloaded on first use into `macrotome/models` in QuPath's user
+folder, and checked against the SHA-256 recorded in the extension. On an NVIDIA GPU the extension takes the bfloat16
+file, as the published scores; on the CPU and Apple's GPU the float32 one. Other file… runs a model file of your own.
+`MACROTOME_MODEL_URL`, for example `https://mirror.example/{repo}/{file}`, downloads from elsewhere, and `HF_TOKEN` is
+sent to Hugging Face for repositories that are not public.
 
 Each run is recorded in the image's Workflow tab, so Create script there turns it into a script that you can run for
 a whole project. From a script, with or without QuPath's window:
 
 ```groovy
 qupath.ext.macrotome.Macrotome.builder()
-        .model('/path/to/segformer.torchscript.pt')
+        .model('segformer')
         .build()
         .segment(getCurrentImageData())
 ```
 
-The builder also takes `.device('cpu')`, `.tile(1024)`, `.threshold(0.5)` and `.baseMpp(0.25)`. `segment` returns the
+`model` is `segformer`, `segformer-fast` or the path of a model file. The builder also takes `.device('cpu')`,
+`.precision('float32')`, `.tile(1024)`, `.threshold(0.5)` and `.baseMpp(0.25)`. `segment` returns the
 labels and the image the model saw; `writeLabels(path)` and `writeImage(path)` save them as PNG.
 
 To build the jar, with JDK 25:

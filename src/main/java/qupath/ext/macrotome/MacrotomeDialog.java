@@ -33,11 +33,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 
-/** The dialog of Extensions › macrotome: model file, device, tile and threshold; runs on the open image. */
+/** The dialog of Extensions › macrotome: model, device, tile and threshold; runs on the open image. */
 final class MacrotomeDialog {
 
     private static final String TITLE = "macrotome";
 
+    private static final String FILE = "file";
+
+    private static final StringProperty choicePref = PathPrefs.createPersistentPreference("macrotome.modelChoice",
+            "segformer");
     private static final StringProperty modelPref = PathPrefs.createPersistentPreference("macrotome.model", "");
     private static final StringProperty devicePref = PathPrefs.createPersistentPreference("macrotome.device", "");
     private static final IntegerProperty tilePref = PathPrefs.createPersistentPreference("macrotome.tile", 0);
@@ -59,6 +63,7 @@ final class MacrotomeDialog {
     private final ExecutorService executor;
     private final Stage stage = new Stage();
     private final Label modelInfo = new Label();
+    private final ComboBox<String> model = new ComboBox<>();
     private final Label status = new Label("Runs on the whole open image and replaces the annotations of an earlier run.");
     private final ProgressBar progress = new ProgressBar(0);
     private final Button run = new Button("Run");
@@ -76,16 +81,33 @@ final class MacrotomeDialog {
         this.qupath = qupath;
         this.executor = qupath.getThreadPoolManager().getSingleThreadExecutor(this);
 
+        var choices = new LinkedHashMap<String, String>();
+        for (var m : ModelCatalog.get().models())
+            choices.put(m.id(), String.format("%s: %s, %.0f MB", m.name(), m.description(),
+                    m.file(ModelCatalog.FLOAT32).size() / 1e6));
+        choices.put(FILE, "Other file…");
+        model.getItems().setAll(choices.keySet());
+        model.setConverter(converter(choices));
+        model.getSelectionModel().select(choices.containsKey(choicePref.get()) ? choicePref.get() : "segformer");
+
         var modelField = new TextField();
         modelField.textProperty().bindBidirectional(modelPref);
         modelField.setPrefColumnCount(36);
         var choose = new Button("Choose…");
         choose.setOnAction(e -> chooseModel());
-        var modelRow = new HBox(6, modelField, choose);
+        var fileRow = new HBox(6, modelField, choose);
         HBox.setHgrow(modelField, Priority.ALWAYS);
-        modelPref.addListener((v, o, n) -> describeModel(n));
-        describeModel(modelPref.get());
+        fileRow.visibleProperty().bind(model.valueProperty().isEqualTo(FILE));
+        fileRow.managedProperty().bind(fileRow.visibleProperty());
+        model.valueProperty().addListener((v, o, n) -> {
+            choicePref.set(n == null ? "segformer" : n);
+            describeModel();
+            stage.sizeToScene();
+        });
+        modelPref.addListener((v, o, n) -> describeModel());
         modelInfo.setWrapText(true);
+        modelInfo.setMaxWidth(480);
+        describeModel();
 
         var device = new ComboBox<String>();
         device.getItems().setAll(DEVICES.keySet());
@@ -116,7 +138,8 @@ final class MacrotomeDialog {
         grid.setVgap(8);
         grid.setPadding(new Insets(12));
         int r = 0;
-        grid.addRow(r++, new Label("Model file"), modelRow);
+        grid.addRow(r++, new Label("Model"), model);
+        grid.add(fileRow, 1, r++);
         grid.add(modelInfo, 1, r++);
         grid.addRow(r++, new Label("Device"), device);
         grid.addRow(r++, new Label("Tile"), tile);
@@ -172,9 +195,23 @@ final class MacrotomeDialog {
             modelPref.set(f.getAbsolutePath());
     }
 
-    private void describeModel(String path) {
+    private void describeModel() {
+        String choice = model.getValue();
+        var released = choice == null ? java.util.Optional.<ModelCatalog.Model>empty() : ModelCatalog.find(choice);
+        if (released.isPresent()) {
+            var m = released.get();
+            Path dir = ModelCatalog.cacheDirectory();
+            boolean f32 = ModelCatalog.isCached(dir, m.file(ModelCatalog.FLOAT32));
+            boolean bf16 = ModelCatalog.isCached(dir, m.file(ModelCatalog.BF16));
+            String have = f32 && bf16 ? "Downloaded." : f32 ? "Downloaded for the CPU and Apple's GPU."
+                    : bf16 ? "Downloaded for an NVIDIA GPU." : "Downloaded on first use.";
+            modelInfo.setText(have + " An NVIDIA GPU runs it in bfloat16, as the published scores; other devices in "
+                    + "float32.");
+            return;
+        }
+        String path = modelPref.get();
         if (path == null || path.isBlank()) {
-            modelInfo.setText("segformer.torchscript.pt or segformer_b0.torchscript.pt (SegFormer fast)");
+            modelInfo.setText("A macrotome TorchScript file (.pt)");
             return;
         }
         try {
@@ -190,6 +227,8 @@ final class MacrotomeDialog {
     private int tileSize() {
         if (tilePref.get() > 0)
             return tilePref.get();
+        if (!FILE.equals(model.getValue()))
+            return 2048;
         try {
             return ModelInfo.read(Path.of(modelPref.get())).tile();
         } catch (Exception e) {
@@ -211,10 +250,12 @@ final class MacrotomeDialog {
             Dialogs.showErrorMessage(TITLE, "Open an image first.");
             return;
         }
-        if (modelPref.get().isBlank()) {
+        boolean file = FILE.equals(model.getValue());
+        if (file && modelPref.get().isBlank()) {
             Dialogs.showErrorMessage(TITLE, "Choose a model file first.");
             return;
         }
+        String modelName = file ? modelPref.get() : model.getValue();
         int tileSize = tileSize();
         if ("mps".equals(devicePref.get()) && tileSize > 1024 && !Dialogs.showConfirmDialog(TITLE, String.format(
                 "With the Apple GPU, %d px tiles need more memory than a Mac with 16 GB has: the memory fills up and "
@@ -222,7 +263,7 @@ final class MacrotomeDialog {
                         + "result.%n%nRun with %d px tiles anyway?", tileSize, tileSize)))
             return;
         Macrotome macrotome = Macrotome.builder()
-                .model(modelPref.get())
+                .model(modelName)
                 .device(devicePref.get())
                 .tile(tilePref.get())
                 .threshold(thresholdPref.get())
@@ -230,6 +271,14 @@ final class MacrotomeDialog {
                     @Override
                     public void status(String message) {
                         Platform.runLater(() -> status.setText(message));
+                    }
+
+                    @Override
+                    public void download(long done, long total) {
+                        Platform.runLater(() -> {
+                            progress.setProgress((double) done / total);
+                            status.setText(String.format("Downloading: %.0f of %.0f MB", done / 1e6, total / 1e6));
+                        });
                     }
 
                     @Override
@@ -253,9 +302,10 @@ final class MacrotomeDialog {
             status.setText(String.format("%s%n%d x %d px at %.1f µm/px on %s: %.1f s reading, %.1f s model", areas,
                     result.width(), result.height(), result.mpp(), result.device(), result.readSeconds(),
                     result.modelSeconds()));
+            describeModel();
             stage.sizeToScene();
             var params = new LinkedHashMap<String, Object>();
-            params.put("model", modelPref.get());
+            params.put("model", modelName);
             params.put("device", devicePref.get());
             params.put("tile", tilePref.get());
             params.put("threshold", thresholdPref.get());

@@ -33,13 +33,16 @@ final class MacrotomeModel implements Tiles.TileModel, AutoCloseable {
     }
 
     /**
-     * Loads a model file on a device: {@code cpu}, {@code gpu}, {@code mps}, or empty for the GPU when DJL finds one,
-     * else the CPU. The first call downloads the PyTorch engine.
+     * The device for a name: {@code cpu}, {@code gpu}, {@code mps}, or empty for the GPU when DJL finds one, else the
+     * CPU. The first call downloads the PyTorch engine.
      */
-    static MacrotomeModel load(Path path, String deviceName) throws IOException {
-        ModelInfo info = ModelInfo.read(path);
+    static Device device(String name) {
         Engine engine = DjlTools.getEngine(DjlTools.ENGINE_PYTORCH, true);
-        Device device = deviceName == null || deviceName.isBlank() ? engine.defaultDevice() : Device.fromName(deviceName);
+        return name == null || name.isBlank() ? engine.defaultDevice() : Device.fromName(name);
+    }
+
+    /** Loads a model file on a device. */
+    static MacrotomeModel load(Path path, ModelInfo info, Device device) throws IOException {
         if (info.needsCuda() && !device.isGpu())
             throw new IllegalArgumentException(path.getFileName() + " needs an NVIDIA GPU; on " + device
                     + " use the float32 file (without -bf16)");

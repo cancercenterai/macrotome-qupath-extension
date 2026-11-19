@@ -1,5 +1,6 @@
 package qupath.ext.macrotome;
 
+import ai.djl.Device;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import qupath.lib.analysis.images.ContourTracing;
@@ -17,6 +18,7 @@ import qupath.lib.roi.RoiTools;
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -32,10 +34,12 @@ import java.util.Objects;
  * From a script:
  * <pre>
  * qupath.ext.macrotome.Macrotome.builder()
- *         .model('/path/to/segformer.torchscript.pt')
+ *         .model('segformer')
  *         .build()
  *         .segment(getCurrentImageData())
  * </pre>
+ * {@code model} is a released model, {@code segformer} or {@code segformer-fast}, downloaded on first use, or the path
+ * of a macrotome TorchScript file.
  */
 public final class Macrotome {
 
@@ -50,17 +54,21 @@ public final class Macrotome {
             new Layer("pen", 2, ColorTools.packRGB(200, 0, 170)),
             new Layer("quality", 4, ColorTools.packRGB(245, 140, 0)));
 
-    /** Progress of a run: what it is doing, and tiles done out of the total. */
+    /** Progress of a run: what it is doing, bytes of a model download, and tiles done out of the total. */
     public interface Listener {
         default void status(String message) {
+        }
+
+        default void download(long done, long total) {
         }
 
         default void progress(int done, int total) {
         }
     }
 
-    private final Path model;
+    private final String model;
     private final String device;
+    private final String precision;
     private final int tile;
     private final double threshold;
     private final double baseMpp;
@@ -68,8 +76,9 @@ public final class Macrotome {
     private final Listener listener;
 
     private Macrotome(Builder b) {
-        model = Objects.requireNonNull(b.model, "model: the path of a macrotome TorchScript file");
+        model = Objects.requireNonNull(b.model, "model: segformer, segformer-fast or the path of a model file");
         device = b.device;
+        precision = b.precision;
         tile = b.tile;
         threshold = b.threshold;
         baseMpp = b.baseMpp;
@@ -88,18 +97,27 @@ public final class Macrotome {
      */
     public Result segment(ImageData<BufferedImage> imageData) throws IOException, InterruptedException {
         ImageServer<BufferedImage> server = imageData.getServer();
-        ModelInfo info = ModelInfo.read(model);
-        int tileSize = tile > 0 ? tile : info.tile();
-        if (tileSize <= info.overlap())
-            throw new IllegalArgumentException("tile must be larger than the overlap of " + info.overlap() + " px");
-        if ("mps".equals(device) && tileSize > 1024)
-            logger.warn("The Apple GPU with {} px tiles fills the memory of a Mac with 16 GB; 1024 px tiles fit",
-                    tileSize);
-        double mpp = info.mpp();
         // the pixel width, as the package does (NDPI pixels are not square)
         double base = Double.isNaN(baseMpp) ? server.getPixelCalibration().getPixelWidthMicrons() : baseMpp;
         if (Double.isNaN(base) || base <= 0)
             throw new IllegalArgumentException("the image has no pixel size; set baseMpp");
+        listener.status("Loading the PyTorch engine (the first run downloads it)");
+        Device dev = MacrotomeModel.device(device);
+        Path file;
+        try {
+            file = modelFile(dev);
+        } catch (InterruptedException e) {
+            logger.info("macrotome {}", e.getMessage());
+            throw e;
+        }
+        ModelInfo info = ModelInfo.read(file);
+        int tileSize = tile > 0 ? tile : info.tile();
+        if (tileSize <= info.overlap())
+            throw new IllegalArgumentException("tile must be larger than the overlap of " + info.overlap() + " px");
+        if ("mps".equals(dev.getDeviceType()) && tileSize > 1024)
+            logger.warn("The Apple GPU with {} px tiles fills the memory of a Mac with 16 GB; 1024 px tiles fit",
+                    tileSize);
+        double mpp = info.mpp();
         if (base > mpp * 1.001)
             logger.warn("The image has {} µm/px, coarser than the model's {}, and is enlarged; is it a macro or label "
                     + "image?", String.format("%.2f", base), mpp);
@@ -108,12 +126,12 @@ public final class Macrotome {
         int h = Math.max(1, (int) Math.rint(server.getHeight() * base / mpp));
         int k = info.layers().size();
 
-        listener.status("Loading the model (the first run downloads the PyTorch engine)");
+        listener.status("Loading " + info.run());
         float[] probs;
         byte[] rgb;
         String deviceName;
         long t0, t1, t2;
-        try (MacrotomeModel m = MacrotomeModel.load(model, device)) {
+        try (MacrotomeModel m = MacrotomeModel.load(file, info, dev)) {
             deviceName = m.device().toString();
             listener.status("Reading the image at " + mpp + " µm/px");
             t0 = System.nanoTime();
@@ -170,12 +188,34 @@ public final class Macrotome {
         return result;
     }
 
+    /** The model file: a released model's for the device's precision, downloaded if needed, or the given path. */
+    private Path modelFile(Device dev) throws IOException, InterruptedException {
+        var released = ModelCatalog.find(model);
+        if (released.isEmpty()) {
+            Path p = Path.of(model);
+            if (!Files.isRegularFile(p))
+                throw new IOException(model + ": no such file, and not a released model ("
+                        + String.join(", ", ModelCatalog.get().models().stream().map(ModelCatalog.Model::id).toList())
+                        + ")");
+            return p;
+        }
+        var m = released.get();
+        String prec = precision.isBlank() ? ModelCatalog.precisionFor(dev.isGpu()) : precision;
+        var f = m.file(prec);
+        if (!ModelCatalog.isCached(ModelCatalog.cacheDirectory(), f))
+            listener.status(String.format("Downloading %s (%.0f MB) to %s", m.name(), f.size() / 1e6,
+                    ModelCatalog.cacheDirectory()));
+        return ModelCatalog.fetch(m, prec, listener::download);
+    }
+
     /** The Groovy code that repeats this run on the current image, for QuPath's workflow history. */
     public String toScript() {
         var s = new StringBuilder("qupath.ext.macrotome.Macrotome.builder()\n");
-        s.append("        .model(").append(quote(model.toString())).append(")\n");
+        s.append("        .model(").append(quote(model)).append(")\n");
         if (device != null && !device.isBlank())
             s.append("        .device(").append(quote(device)).append(")\n");
+        if (!precision.isBlank())
+            s.append("        .precision(").append(quote(precision)).append(")\n");
         if (tile > 0)
             s.append("        .tile(").append(tile).append(")\n");
         s.append("        .threshold(").append(threshold).append(")\n");
@@ -191,8 +231,9 @@ public final class Macrotome {
 
     public static final class Builder {
 
-        private Path model;
+        private String model;
         private String device = "";
+        private String precision = "";
         private int tile = 0;
         private double threshold = 0.5;
         private double baseMpp = Double.NaN;
@@ -202,14 +243,25 @@ public final class Macrotome {
         private Builder() {
         }
 
-        /** The macrotome TorchScript file, e.g. {@code segformer.torchscript.pt}. */
+        /** A macrotome TorchScript file, e.g. {@code segformer.torchscript.pt}. */
         public Builder model(Path path) {
-            model = path;
+            model = path.toString();
             return this;
         }
 
-        public Builder model(String path) {
-            return model(Path.of(path));
+        /** {@code segformer} or {@code segformer-fast}, downloaded on first use, or the path of a model file. */
+        public Builder model(String model) {
+            this.model = model;
+            return this;
+        }
+
+        /**
+         * {@code float32} or {@code bf16} for a released model; empty (the default): bf16, as the published scores, on
+         * an NVIDIA GPU, float32 elsewhere. bf16 runs only on an NVIDIA GPU.
+         */
+        public Builder precision(String precision) {
+            this.precision = precision == null ? "" : precision;
+            return this;
         }
 
         /** {@code cpu}, {@code gpu} or {@code mps}; empty (the default): the GPU when DJL finds one, else the CPU. */

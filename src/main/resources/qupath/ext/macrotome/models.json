@@ -1,0 +1,43 @@
+{
+  "url": "https://huggingface.co/{repo}/resolve/{revision}/{file}",
+  "models": [
+    {
+      "id": "segformer",
+      "name": "SegFormer",
+      "description": "MiT-B2, the published model",
+      "repo": "CancerCenterAI/macrotome-segformer",
+      "revision": "main",
+      "files": {
+        "float32": {
+          "name": "segformer.torchscript.pt",
+          "size": 99541581,
+          "sha256": "23fcb41450f6f4ebee1c57dd905301ba9bacaf1ad60bc073e456f8b7cbb84d2b"
+        },
+        "bf16": {
+          "name": "segformer.torchscript-bf16.pt",
+          "size": 99584327,
+          "sha256": "6b8de74b49c4290a803360b5c4cab40de529b3e1710d14833067038698c8c053"
+        }
+      }
+    },
+    {
+      "id": "segformer-fast",
+      "name": "SegFormer fast",
+      "description": "MiT-B0, about twice as fast on a CPU",
+      "repo": "CancerCenterAI/macrotome-segformer-fast",
+      "revision": "main",
+      "files": {
+        "float32": {
+          "name": "segformer_b0.torchscript.pt",
+          "size": 15238457,
+          "sha256": "7ee6c520001fc85389aaccaecaa525018ee22d49f2d363ee93b1204f7af93719"
+        },
+        "bf16": {
+          "name": "segformer_b0.torchscript-bf16.pt",
+          "size": 15251275,
+          "sha256": "ec47c1a55257bbddf518b6be5852bdb978c7a6232b399b7055f67f4ebb5ae44e"
+        }
+      }
+    }
+  ]
+}
