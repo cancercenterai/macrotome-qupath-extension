@@ -3,6 +3,7 @@ build/
 *.class
 .idea/
 *.torchscript*.pt
+gradle.properties
 # agent notes stay local
 CLAUDE.md
 AGENTS.md
