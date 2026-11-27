@@ -18,7 +18,7 @@ give the same annotations.
   - `segformer_b0.torchscript.pt` and `segformer_b0.torchscript-bf16.pt`: SegFormer fast (MiT-B0), about twice as fast
     on a CPU. Its scores are in the macrotome README.
 
-  They are exported from the released weights (`macrotome-segformer-0.1`, `macrotome-segformer-fast-0.1`), kept next to
+  They are exported from the released weights (`macrotome-segformer-0.2`, `macrotome-segformer-fast-0.1`), kept next to
   them in the Hugging Face repositories
   [`CancerCenterAI/macrotome-segformer`](https://huggingface.co/CancerCenterAI/macrotome-segformer) and
   [`CancerCenterAI/macrotome-segformer-fast`](https://huggingface.co/CancerCenterAI/macrotome-segformer-fast), and
@@ -140,6 +140,9 @@ The extension and the script do what `macrotome segment` does:
 
 Tile size, overlap, margin, resolution and layer names come from the model file. Model files exported before the
 margin have none, and with them the results differ from the current package near the image's edges.
+
+The comparisons in this section were made with the first release of SegFormer (`macrotome-segformer-0.1`) and have
+not been repeated with `macrotome-segformer-0.2`.
 
 Results on the public OpenSlide test slides, compared with `macrotome segment` on the CPU, SegFormer:
 

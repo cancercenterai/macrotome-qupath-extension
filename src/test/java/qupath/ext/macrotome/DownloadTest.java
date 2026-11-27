@@ -145,7 +145,7 @@ class DownloadTest {
             }
         }
         assertEquals("https://huggingface.co/CancerCenterAI/macrotome-segformer/resolve/"
-                        + "eb6a7f3750eb1cddfd98f4151d914f2afdfd17d3/segformer.torchscript.pt",
+                        + "1628f90ca41b046e0046a924121de70e015da0dd/segformer.torchscript.pt",
                 ModelCatalog.url(catalog.url(), catalog.find("segformer").orElseThrow(),
                         catalog.find("segformer").orElseThrow().file(ModelCatalog.FLOAT32)).toString());
         assertEquals(ModelCatalog.BF16, ModelCatalog.precisionFor(true));

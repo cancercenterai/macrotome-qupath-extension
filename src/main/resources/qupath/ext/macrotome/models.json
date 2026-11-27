@@ -6,17 +6,17 @@
       "name": "SegFormer",
       "description": "MiT-B2, the published model",
       "repo": "CancerCenterAI/macrotome-segformer",
-      "revision": "eb6a7f3750eb1cddfd98f4151d914f2afdfd17d3",
+      "revision": "1628f90ca41b046e0046a924121de70e015da0dd",
       "files": {
         "float32": {
           "name": "segformer.torchscript.pt",
           "size": 99333431,
-          "sha256": "db0cf27aed32ddf8ce10c1c47375f38d10e3e334030cd81f197c2ea29cf70b4a"
+          "sha256": "4781113e5044c8e7f2de9b7f5b048aeefaea0846b043e6618eb91b2d75e7f9e4"
         },
         "bf16": {
           "name": "segformer.torchscript-bf16.pt",
           "size": 99353995,
-          "sha256": "cf4c1b820a74269a461d0193a8057f490a1afbd8979763660018dee4329849d6"
+          "sha256": "c69a365d5064ac6c64d6a28d87c4dfe94bffb27bd25fba08c50ae760e564ec56"
         }
       }
     },
