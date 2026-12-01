@@ -5,7 +5,7 @@ plugins {
 qupathExtension {
     name = "qupath-extension-macrotome"
     group = "ai.cancercenter"
-    version = "0.1.0-SNAPSHOT"
+    version = "0.2.0"
     description = "Tissue, pen and quality annotations of whole-slide images with the macrotome SegFormer"
     automaticModule = "ai.cancercenter.extension.macrotome"
 }

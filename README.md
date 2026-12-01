@@ -26,7 +26,9 @@ give the same annotations.
 
 ## The extension
 
-Install it by dragging `qupath-extension-macrotome-<version>.jar` onto QuPath's window, then restart QuPath.
+Download `qupath-extension-macrotome-<version>.jar` from the
+[releases](https://github.com/cancercenterai/macrotome-qupath-extension/releases), drag it onto QuPath's window, then
+restart QuPath.
 
 1. Open a slide.
 2. Choose Extensions › macrotome › Segment tissue, pen and quality.
