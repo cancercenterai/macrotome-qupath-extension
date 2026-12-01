@@ -1,0 +1,37 @@
+name: Release
+
+# Push a tag vX.Y.Z equal to the version in build.gradle.kts: builds and tests the extension, then makes a GitHub
+# release with the jar that users drag onto QuPath.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag equals the extension version
+        run: |
+          version=$(grep -m1 'version = ' build.gradle.kts | cut -d'"' -f2)
+          test "v$version" = "$GITHUB_REF_NAME" || { echo "tag $GITHUB_REF_NAME, build.gradle.kts $version"; exit 1; }
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v4
+      - run: ./gradlew build
+      - name: Release notes from CHANGELOG.md
+        run: |
+          awk -v v="$VERSION" '$0 ~ "^## "v" " {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          test -s notes.md
+      - run: >-
+          gh release create "$GITHUB_REF_NAME" "build/libs/qupath-extension-macrotome-$VERSION.jar"
+          --title "macrotome for QuPath $VERSION" --notes-file notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
