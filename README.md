@@ -84,6 +84,9 @@ QuPath script -i slide.svs -a model=segformer.torchscript.pt -a geojson=slide.ge
 Besides the settings below, it takes `geojson`, `labels` (the label bits at 8 µm/px as a PNG: tissue 1, pen 2,
 quality 4) and `image` (the image the model saw, as a PNG).
 
+SCN files also hold a photo of the whole slide, which `QuPath script -i` opens first. Open the scan with
+`-e "[--classname,OpenslideServerBuilder]"` or `-e "[--classname,BioFormatsServerBuilder,--series,1]"`.
+
 ## Settings
 
 Given as `-a key=value` to the script, or in the extension's dialog:
@@ -128,79 +131,6 @@ drivers it then fails with `libmlx5.so.1: cannot open shared object file`. The l
 ```bash
 rm ~/.djl.ai/pytorch/2.7.1-cu128-linux-x86_64/libcufile_rdma-*.so.1
 ```
-
-## How it matches the Python package
-
-The extension and the script do what `macrotome segment` does:
-
-- They read the slide at 8 µm/px. They take the coarsest pyramid level that is at least as fine, then area-average it
-  with OpenCV.
-- They cut the image into 2048 px tiles that overlap by 512 px. Each side of a tile that is an edge of the image gets
-  32 px of white, and the tile is padded with white to a multiple of 32. The tiles are blended with linear weights
-  across the overlap.
-- Pen takes precedence over tissue and quality.
-
-Tile size, overlap, margin, resolution and layer names come from the model file. Model files exported before the
-margin have none, and with them the results differ from the current package near the image's edges.
-
-The comparisons in this section were made with the first release of SegFormer (`macrotome-segformer-0.1`) and have
-not been repeated with `macrotome-segformer-0.2`.
-
-Results on the public OpenSlide test slides, compared with `macrotome segment` on the CPU, SegFormer:
-
-| Slide | Input image | Dice (tissue / pen / quality) |
-|---|---|---|
-| CMU-1-Small-Region | identical | 1 / 1 / 1 |
-| CMU-1 written as OME-TIFF with tifffile (four tiles) | identical | 1 / 1 / 1 |
-| CMU-1 | mean difference 0.16 grey levels | 0.9998 / 1 / 0.988 |
-
-On CMU-1 the input images differ because QuPath decodes the JPEG tiles with OpenSlide and the package uses tifffile.
-Given the same image, the labels are identical, with SegFormer fast too, and the extension's labels are identical to
-the script's.
-
-On an NVIDIA GPU with the bf16 files, compared with the package on the same GPU and the same image (the OME-TIFF),
-31 tissue pixels differ with SegFormer and 35 with SegFormer fast, and quality Dice is 0.999. The package's own GPU and
-CPU runs differ more: quality Dice 0.992.
-
-On a Mac (M1 Pro, CPU), the extension's labels differ from those on Linux by at most 3 pixels per slide.
-
-The comparisons below were made with the script before the margin, against the package of that time.
-
-On a Mac, on the CPU or on the GPU with `tile=1024`, the labels differ from those on Linux by at most 9 pixels per
-slide.
-
-On 46 slides of macrotome's held-out set, also compared with the package on the CPU:
-- 44 slides: the input image is identical. The labels are identical too, except for one pen pixel at the threshold
-  on one slide.
-- 2 slides: their pyramid levels are stored as SubIFDs of a plain TIFF, which neither Bio-Formats nor OpenSlide reads
-  (Bio-Formats reads them in an OME-TIFF). QuPath therefore sees only level 0, and the script area-averages it, while
-  the package reads the stored 8 µm/px level.
-  Tissue Dice is 0.992 and 0.998. Quality Dice is 0.70 and 0.95, because quality is the layer most sensitive to how
-  the image was resampled.
-
-Other formats, with SegFormer fast on the CPU (none of these slides has pen):
-
-| Slide | QuPath reads it with | Input image | Dice (tissue / quality) |
-|---|---|---|---|
-| CMU-1.ndpi | OpenSlide | identical | 1 / 1 |
-| CMU-1 written as OME-TIFF with tifffile | Bio-Formats | identical | 1 / 1 |
-| Leica-1.scn | OpenSlide, or Bio-Formats | identical | 1 / 1 |
-| CMU-1.mrxs | OpenSlide | 0.3% of pixels differ | 0.9998 / no quality |
-| CMU-1-Small-Region as a TIFF without µm/px, with `baseMpp` | OpenSlide | identical | 1 / no quality |
-
-- MRXS and SCN: QuPath shows only the scanned area, while the package reads the whole slide, with the unscanned parts
-  white. The table compares the same area. Compared with the package's whole-slide run, whose tiles fall elsewhere,
-  tissue Dice is 0.996 for MRXS and 0.995 for SCN.
-- MRXS: the input images differ along the seams between the scanner's tiles, which OpenSlide draws slightly
-  differently depending on the region read.
-- SCN files also hold a photo of the whole slide, the macro image, and `QuPath script -i` opens it because it comes
-  first. Open the scan with `-e "[--classname,OpenslideServerBuilder]"` or
-  `-e "[--classname,BioFormatsServerBuilder,--series,1]"`, and in QuPath's window open the scan, not the macro image.
-  The extension and the script warn when the image is coarser than 8 µm/px.
-- NDPI pixels are not square (0.4564 × 0.4551 µm on CMU-1). The extension and the script, like the package, take the pixel width.
-
-The annotations follow the pixel edges, so their area equals the pixel count of the layer. The package's GeoJSON
-follows the pixel centres, so its polygons are 4 µm smaller on each side.
 
 ## License
 
